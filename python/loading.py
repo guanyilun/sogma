@@ -21,6 +21,12 @@ def get_loader(dbfile, type="auto", group="obs", split=None, tsplit=None, fast_f
 		loader = SoFastLoader(dbfile, dev=dev, dtype=dtype)
 	elif type == "soslow":
 		raise NotImplementedError
+	elif type.startswith("py:"):
+		# yilung-pyloader: a loader class from any importable module, -L py:module.Class.
+		# The class is constructed like the built-in ones, as Class(dbfile, dev=dev, dtype=dtype)
+		import importlib
+		modname, clsname = type[3:].rsplit(".", 1)
+		loader = getattr(importlib.import_module(modname), clsname)(dbfile, dev=dev, dtype=dtype)
 	else:
 		raise ValueError("Unrecognized loader type '%s'" % str(type))
 	# Wrap in post-loader unless plain
