@@ -163,6 +163,8 @@ class PostLoader(socommon.Loader):
 				obs.site      = subobs.site
 				obs.bore_ref  = subobs.bore_ref
 				obs.npad      = subobs.npad
+				# yilung-spikes: per-observation noise spike ranges, if the loader provides them
+				obs.spikes    = getattr(subobs, "spikes", None)
 				obs.tod       = self.pool("tod").zeros((pinfo.ndet,len(subobs.ctime)), subobs.tod.dtype)
 			# Handle the simple append cases
 			for field, axis in append_fields:

@@ -298,7 +298,7 @@ class NmatWhite(Nmat):
 class NmatDetvecs(Nmat):
 	def __init__(self, bin_edges=None, eig_lim=16, single_lim=0.55, mode_bins=[0.25,4.0,20],
 			downweight=[], window=2, nwin=None, verbose=False, bins=None, iD=None, V=None,
-			Kh=None, iE=None, ivar=None, dev=None):
+			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None):
 		# Variables used for building the noise model
 		if bin_edges is None: bin_edges = np.array([
 			0.16, 0.25, 0.35, 0.45, 0.55, 0.70, 0.85, 1.00,
@@ -317,6 +317,9 @@ class NmatDetvecs(Nmat):
 		self.single_lim= single_lim
 		self.verbose   = verbose
 		self.downweight= downweight
+		# yilung-spikes: multiply the uncorrelated noise in the frequency ranges of obs.spikes
+		# ([nspike,{f1,f2}] Hz, e.g. ACT's spike files) by 1/spike_scale, as enki's jon does
+		self.spike_scale = spike_scale
 		# Variables used for applying the noise model
 		self.bins      = bins
 		self.window    = window
@@ -359,6 +362,10 @@ class NmatDetvecs(Nmat):
 			lines = find_mode_lines(ft, V, srate, nsamp, dev=self.dev)
 			bins  = add_line_bins(bins, lines, nmin=2*nmode, nfreq=nfreq)
 			L.print("nmat lines: %d (%s Hz)" % (len(lines), " ".join(["%.2f" % ((a+b)/2*srate/nsamp) for a,b in lines])), level=3)
+		iscut     = np.zeros(len(bins), bool)
+		obs       = kwargs.get("obs")
+		if self.spike_scale is not None and getattr(obs, "spikes", None) is not None:
+			bins, iscut = add_cut_bins(bins, freq2ind(obs.spikes, srate, nfreq, rfun=np.round))
 		nbin      = len(bins)
 		# Now measure the power of each basis vector in each bin. The residual
 		# noise will be modeled as uncorrelated
@@ -390,6 +397,7 @@ class NmatDetvecs(Nmat):
 		# Optionally downweight the lowest frequency bins
 		if self.downweight is not None and len(self.downweight) > 0:
 			D[:len(self.downweight)] /= self.dev.np.array(self.downweight)[:,None]
+		if np.any(iscut): D[self.dev.np.asarray(iscut)] /= self.spike_scale
 		# Also compute a representative white noise level
 		bsize = self.dev.np.array(bins[:,1]-bins[:,0])
 		ivar  = self.dev.np.sum(1/D*bsize[:,None],0)/self.dev.np.sum(bsize)
@@ -404,7 +412,7 @@ class NmatDetvecs(Nmat):
 		# Construct a fully initialized noise matrix
 		nmat = NmatDetvecs(bin_edges=self.bin_edges, eig_lim=self.eig_lim, single_lim=self.single_lim,
 				window=self.window, nwin=nwin, downweight=self.downweight, verbose=self.verbose,
-				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev)
+				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale)
 		return nmat
 	def apply(self, gtod, inplace=True):
 		self.check_ready()
@@ -1535,6 +1543,18 @@ def add_line_bins(bins, lines, nmin, nfreq):
 	edges = [e for e in np.unique(bins) if all(e <= a-nmin or e >= b+nmin for a, b in wide)]
 	edges = np.unique(np.concatenate([edges, np.array(wide).reshape(-1), [0, nfreq]])).astype(int)
 	return np.array([edges[:-1], edges[1:]]).T
+
+def add_cut_bins(bins, cut_bins):
+	"""yilung-spikes: split bins[:,{from,to}] at the index ranges cut_bins[:,{from,to}], which
+	become bins of their own. Returns the new bins and which of them are cut bins (enki's add_cut_bins)."""
+	if cut_bins is None or len(cut_bins) == 0: return np.array(bins), np.zeros(len(bins), bool)
+	uncut_bins, rmap, abmap = utils.range_sub(bins, cut_bins, mapping=True)
+	res, iscut = [], []
+	for i in abmap:
+		if i >= 0: res.append(uncut_bins[i])
+		else:      res.append(cut_bins[-i-1])
+		iscut.append(i < 0)
+	return np.asarray(res), np.asarray(iscut)
 
 def makebins(edge_freqs, srate, nfreq, nmin=0, rfun=None):
 	# Translate from frequency to index
