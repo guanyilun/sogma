@@ -298,7 +298,7 @@ class NmatWhite(Nmat):
 class NmatDetvecs(Nmat):
 	def __init__(self, bin_edges=None, eig_lim=16, single_lim=0.55, mode_bins=[0.25,4.0,20],
 			downweight=[], window=2, nwin=None, verbose=False, bins=None, iD=None, V=None,
-			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None):
+			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False):
 		# Variables used for building the noise model
 		if bin_edges is None: bin_edges = np.array([
 			0.16, 0.25, 0.35, 0.45, 0.55, 0.70, 0.85, 1.00,
@@ -320,6 +320,8 @@ class NmatDetvecs(Nmat):
 		# yilung-spikes: multiply the uncorrelated noise in the frequency ranges of obs.spikes
 		# ([nspike,{f1,f2}] Hz, e.g. ACT's spike files) by 1/spike_scale, as enki's jon does
 		self.spike_scale = spike_scale
+		# yilung-nmatfill: gapfill a copy of the windowed tod with obs.fill before measuring, as enki does
+		self.gapfill   = gapfill
 		# Variables used for applying the noise model
 		self.bins      = bins
 		self.window    = window
@@ -340,7 +342,14 @@ class NmatDetvecs(Nmat):
 		gutils.apply_window(tod, nwin)
 		#bunch.write("test_sogma_full.hdf", bunch.Bunch(tod=tod, srate=srate))
 		ft    = self.dev.pools["ft"].empty((ndet,nfreq), utils.complex_dtype(dtype))
-		self.dev.lib.rfft(tod, ft)
+		fill  = getattr(kwargs.get("obs"), "fill", None)
+		if self.gapfill and fill is not None:
+			work = tod.copy()
+			fill.gapfill(work, dev=self.dev)
+			self.dev.lib.rfft(work, ft)
+			del work
+		else:
+			self.dev.lib.rfft(tod, ft)
 		# Unapply window again
 		gutils.apply_window(tod, nwin, -1)
 		#del tod
@@ -412,7 +421,7 @@ class NmatDetvecs(Nmat):
 		# Construct a fully initialized noise matrix
 		nmat = NmatDetvecs(bin_edges=self.bin_edges, eig_lim=self.eig_lim, single_lim=self.single_lim,
 				window=self.window, nwin=nwin, downweight=self.downweight, verbose=self.verbose,
-				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale)
+				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill)
 		return nmat
 	def apply(self, gtod, inplace=True):
 		self.check_ready()
