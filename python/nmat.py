@@ -298,7 +298,7 @@ class NmatWhite(Nmat):
 class NmatDetvecs(Nmat):
 	def __init__(self, bin_edges=None, eig_lim=16, single_lim=0.55, mode_bins=[0.25,4.0,20],
 			downweight=[], window=2, nwin=None, verbose=False, bins=None, iD=None, V=None,
-			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False, mode_deproj="ortho"):
+			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False, mode_deproj="ortho", white_band=None):
 		# Variables used for building the noise model
 		if bin_edges is None: bin_edges = np.array([
 			0.16, 0.25, 0.35, 0.45, 0.55, 0.70, 0.85, 1.00,
@@ -326,6 +326,10 @@ class NmatDetvecs(Nmat):
 		# "ortho" (sogma) projects them out of the timestream, (1-VV')A(1-VV'); "enki" uses enki's
 		# A - AV(V'AV)"V'A, the covariance left after regressing each detector on them
 		self.mode_deproj = mode_deproj
+		# yilung-white: white_band=(fmin,fmax) Hz makes ivar enki's white-noise level: the diagonal of
+		# the full inverse covariance (modes included), averaged over the bins inside the band. None
+		# keeps sogma's, the bin-width weighted mean of 1/D over all bins
+		self.white_band = white_band
 		# Variables used for applying the noise model
 		self.bins      = bins
 		self.window    = window
@@ -426,10 +430,16 @@ class NmatDetvecs(Nmat):
 		for bi in range(nbin):
 			iK = self.dev.np.diag(iE[bi]) + V.T.dot(iD[bi,:,None] * V)
 			Kh[bi] = np.linalg.cholesky(self.dev.np.linalg.inv(iK))
+		if self.white_band is not None:
+			fbins = np.asarray(bins)*srate/nsamp
+			inband = (fbins[:,0] >= self.white_band[0]) & (fbins[:,1] <= self.white_band[1])
+			bw    = self.dev.np.asarray((bins[:,1]-bins[:,0])*inband, dtype)
+			diag  = iD - iD**2*self.dev.np.sum(self.dev.np.einsum("dm,bmk->bdk", V, Kh)**2, -1)
+			ivar  = self.dev.np.sum(diag*bw[:,None],0)/self.dev.np.sum(bw)*nsamp
 		# Construct a fully initialized noise matrix
 		nmat = NmatDetvecs(bin_edges=self.bin_edges, eig_lim=self.eig_lim, single_lim=self.single_lim,
 				window=self.window, nwin=nwin, downweight=self.downweight, verbose=self.verbose,
-				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill, mode_deproj=self.mode_deproj)
+				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill, mode_deproj=self.mode_deproj, white_band=self.white_band)
 		return nmat
 	def apply(self, gtod, inplace=True):
 		self.check_ready()
