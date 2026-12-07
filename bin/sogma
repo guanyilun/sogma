@@ -159,18 +159,20 @@ elif args.nmat == "jonlow": noise_model = nmat.NmatDetvecs(dev=dev, mode_bins=[0
 elif args.nmat == "jonslow": noise_model = nmat.NmatDetvecs(dev=dev, mode_bins=[0.01, 0.05, 0.25, 4.0, 20])
 elif args.nmat == "jond":   noise_model = nmat.NmatDetvecs(dev=dev, downweight=[1e-4, 0.25, 0.50])
 elif args.nmat == "jondr6": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2)
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, white_band=None, nmax_frac=0.1)
 elif args.nmat == "jondr6g": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill=True)
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill=True, white_band=None, nmax_frac=0.1)
 elif args.nmat == "jondr6j": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="enki")
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="enki", white_band=None, nmax_frac=0.1)
 elif args.nmat == "jondr6w": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, white_band=(15, 25))
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, white_band=(15, 25), white_band=None, nmax_frac=0.1)
 elif args.nmat == "jondr6jw": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="enki", white_band=(15, 25))
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="enki", white_band=(15, 25), nmax_frac=0.1)
+elif args.nmat == "dr6": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="enki")
 elif args.nmat == "jondr6jo": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]),
-		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="ortho")
-elif args.nmat == "jon010": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]))
+		mode_bins=[0.25, 4.0], downweight=[1e-4, 0.25, 0.50], window=5, spike_scale=1e-2, gapfill="joneig", mode_deproj="ortho", white_band=None, nmax_frac=0.1)
+elif args.nmat == "jon010": noise_model = nmat.NmatDetvecs(dev=dev, bin_edges=np.concatenate([[0.10], nmat.NmatDetvecs(dev=dev).bin_edges[1:]]), white_band=None, nmax_frac=0.1)
 elif args.nmat == "uncorr": noise_model = nmat.NmatUncorr(dev=dev)
 elif args.nmat == "debug":  noise_model = nmat.NmatDebug(dev=dev)
 elif args.nmat == "none":   noise_model = nmat.Nmat(dev=dev, dtype=dtype)

@@ -298,7 +298,7 @@ class NmatWhite(Nmat):
 class NmatDetvecs(Nmat):
 	def __init__(self, bin_edges=None, eig_lim=16, single_lim=0.55, mode_bins=[0.25,4.0,20],
 			downweight=[], window=2, nwin=None, verbose=False, bins=None, iD=None, V=None,
-			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False, mode_deproj="ortho", white_band=None):
+			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False, mode_deproj="ortho", white_band="config", nmax_frac=None):
 		# Variables used for building the noise model
 		if bin_edges is None: bin_edges = np.array([
 			0.16, 0.25, 0.35, 0.45, 0.55, 0.70, 0.85, 1.00,
@@ -328,8 +328,14 @@ class NmatDetvecs(Nmat):
 		self.mode_deproj = mode_deproj
 		# yilung-white: white_band=(fmin,fmax) Hz makes ivar enki's white-noise level: the diagonal of
 		# the full inverse covariance (modes included), averaged over the bins inside the band. None
-		# keeps sogma's, the bin-width weighted mean of 1/D over all bins
+		# gives sogma's old one, the bin-width weighted mean of 1/D over all bins. "config" reads
+		# nmat_white_band
+		if isinstance(white_band, str) and white_band == "config":
+			c = config.get("nmat_white_band")
+			white_band = None if c is None or str(c).lower() in ["", "none"] else tuple(float(w) for w in str(c).split(","))
 		self.white_band = white_band
+		# yilung-nmax: largest number of correlated modes as a fraction of the detectors; None reads nmat_nmax_frac
+		self.nmax_frac  = config.get("nmat_nmax_frac") if nmax_frac is None else nmax_frac
 		# Variables used for applying the noise model
 		self.bins      = bins
 		self.window    = window
@@ -371,7 +377,7 @@ class NmatDetvecs(Nmat):
 		if np.any(np.diff(mode_bins) < 0):
 			raise RuntimeError(f"At least one of the frequency bins has a negative range: \n{mode_bins}")
 		# Then use these to get our set of basis vectors
-		V = find_modes_jon(ft, mode_bins, eig_lim=self.eig_lim, single_lim=self.single_lim, force_common=True, nmax_frac=config.get("nmat_nmax_frac"), verbose=self.verbose, dtype=dtype, deproj_mode=self.mode_deproj)
+		V = find_modes_jon(ft, mode_bins, eig_lim=self.eig_lim, single_lim=self.single_lim, force_common=True, nmax_frac=self.nmax_frac, verbose=self.verbose, dtype=dtype, deproj_mode=self.mode_deproj)
 		nmode= V.shape[1]
 		if V.size == 0: raise errors.ModelError("Could not find any noise modes")
 		# Cut bins that extend beyond our max frequency
@@ -439,7 +445,7 @@ class NmatDetvecs(Nmat):
 		# Construct a fully initialized noise matrix
 		nmat = NmatDetvecs(bin_edges=self.bin_edges, eig_lim=self.eig_lim, single_lim=self.single_lim,
 				window=self.window, nwin=nwin, downweight=self.downweight, verbose=self.verbose,
-				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill, mode_deproj=self.mode_deproj, white_band=self.white_band)
+				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill, mode_deproj=self.mode_deproj, white_band=self.white_band, nmax_frac=self.nmax_frac)
 		return nmat
 	def apply(self, gtod, inplace=True):
 		self.check_ready()
@@ -1505,7 +1511,8 @@ def freq2ind(freqs, srate, nfreq, rfun=None):
 	if rfun  is None: rfun = np.ceil
 	return rfun(np.asarray(freqs)/(srate/2.0)*nfreq).astype(int)
 
-config.default("nmat_nmax_frac", 0.1, "yilung-nmax: largest number of correlated modes of NmatDetvecs as a fraction of the detectors (upstream: 0.1, fixed)")
+config.default("nmat_nmax_frac", 1.0, "yilung-nmax: largest number of correlated modes of NmatDetvecs as a fraction of the detectors (upstream: 0.1, fixed; enki has no limit, so the default is now 1)")
+config.default("nmat_white_band", "15,25", "yilung-white: frequency band [Hz] of NmatDetvecs' white-noise level ivar, enki's: the diagonal of the full inverse covariance averaged over the bins in the band. 'none' gives upstream's mean of 1/D over all bins")
 config.default("nmat_mode_nmin", 1000, "yilung-modebins: fewest Fourier samples in a mode bin of NmatDetvecs before it merges into the next (upstream: 1000, fixed); lower it to give jonlow's 0.02-0.25 Hz range a mode bin of its own")
 config.default("nmat_leverage", False, "yilung-leverage: correct NmatDetvecs' uncorrelated variances for the modes having been fitted out of the same data (a detector the modes span otherwise gets a runaway weight)")
 config.default("nmat_modes64", False, "yilung-modes64: find the correlated modes of NmatDetvecs in double precision (single precision leaves nearly parallel modes)")
