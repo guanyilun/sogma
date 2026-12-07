@@ -260,6 +260,48 @@ class Sampcut:
 	def extract(self, tod, out=None, dev=None):
 		return self.to_device(dev=dev).extract(tod, out=out)
 
+def gapfill_joneig(tod, cut, thresh=4, niter=4, nloop=4, cov_step=10, amp_step=10, w=10, dev=None):
+	"""yilung-joneig: gapfill tod[ndet,nsamp] in place in the ranges of cut (Simplecut) with
+	Jon's eigenmode iteration, a port of enki's gapfill_joneig: start from a linear fill, then
+	nloop times find the strong common modes (eigenvalues above thresh^2 times the median of the
+	covariance of tod[:,::cov_step]), fit their amplitudes on amp_step-binned data with the gaps
+	refilled niter times, and linearly refill only the residual after those modes."""
+	if dev is None: dev = device.get_device()
+	ap    = dev.np
+	cut   = cut.to_simple()
+	dcut  = cut.to_device(dev=dev)
+	dcut.gapfill(tod, w=w)
+	ndet, nsamp = tod.shape
+	nsmall = nsamp//amp_step
+	starts = cut.starts//amp_step
+	ends   = np.minimum((cut.starts+cut.lens+amp_step-1)//amp_step, nsmall)
+	good   = ends > starts
+	small  = Simplecut(cut.dets[good], starts[good], (ends-starts)[good], ndet=ndet, nsamp=nsmall)
+	small  = small.simplify().to_device(dev=dev)
+	def down(a): return ap.ascontiguousarray(ap.mean(a[:,:nsmall*amp_step].reshape(len(a),nsmall,amp_step),-1))
+	for i in range(nloop):
+		sub   = ap.ascontiguousarray(tod[:,::cov_step])
+		cov   = sub.dot(sub.T)
+		cov   = 0.5*(cov+cov.T)
+		e, v  = ap.linalg.eigh(cov)
+		v     = v[:,e > thresh**2*ap.median(e)]
+		if v.shape[1] == 0: break
+		basis = ap.ascontiguousarray(v.T.dot(tod))
+		work_small  = down(tod)
+		basis_small = down(basis)
+		div   = basis_small.dot(basis_small.T)
+		amps_tot = 0
+		for j in range(niter):
+			amps = ap.linalg.solve(div, basis_small.dot(work_small.T))
+			amps_tot = amps_tot + amps
+			work_small -= amps.T.dot(basis_small)
+			small.gapfill(work_small, w=w)
+		model = amps_tot.T.dot(basis).astype(tod.dtype)
+		tod  -= model
+		dcut.gapfill(tod, w=w)
+		tod  += model
+	return tod
+
 class Devicecut:
 	"""Same as Simplecut, but on the device and not meant to be changed"""
 	def __init__(self, simplecut, dev=None):

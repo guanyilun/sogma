@@ -298,7 +298,7 @@ class NmatWhite(Nmat):
 class NmatDetvecs(Nmat):
 	def __init__(self, bin_edges=None, eig_lim=16, single_lim=0.55, mode_bins=[0.25,4.0,20],
 			downweight=[], window=2, nwin=None, verbose=False, bins=None, iD=None, V=None,
-			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False):
+			Kh=None, iE=None, ivar=None, dev=None, spike_scale=None, gapfill=False, mode_deproj="ortho"):
 		# Variables used for building the noise model
 		if bin_edges is None: bin_edges = np.array([
 			0.16, 0.25, 0.35, 0.45, 0.55, 0.70, 0.85, 1.00,
@@ -322,6 +322,10 @@ class NmatDetvecs(Nmat):
 		self.spike_scale = spike_scale
 		# yilung-nmatfill: gapfill a copy of the windowed tod with obs.fill before measuring, as enki does
 		self.gapfill   = gapfill
+		# yilung-deproj: how modes already found are removed from the next mode bin's covariance:
+		# "ortho" (sogma) projects them out of the timestream, (1-VV')A(1-VV'); "enki" uses enki's
+		# A - AV(V'AV)"V'A, the covariance left after regressing each detector on them
+		self.mode_deproj = mode_deproj
 		# Variables used for applying the noise model
 		self.bins      = bins
 		self.window    = window
@@ -345,7 +349,11 @@ class NmatDetvecs(Nmat):
 		fill  = getattr(kwargs.get("obs"), "fill", None)
 		if self.gapfill and fill is not None:
 			work = tod.copy()
-			fill.gapfill(work, dev=self.dev)
+			# yilung-joneig: gapfill="joneig" fills as enki's NmatBuildDelayed does with gapfill=joneig
+			if self.gapfill == "joneig":
+				from . import socut
+				socut.gapfill_joneig(work, fill, dev=self.dev)
+			else: fill.gapfill(work, dev=self.dev)
 			self.dev.lib.rfft(work, ft)
 			del work
 		else:
@@ -359,7 +367,7 @@ class NmatDetvecs(Nmat):
 		if np.any(np.diff(mode_bins) < 0):
 			raise RuntimeError(f"At least one of the frequency bins has a negative range: \n{mode_bins}")
 		# Then use these to get our set of basis vectors
-		V = find_modes_jon(ft, mode_bins, eig_lim=self.eig_lim, single_lim=self.single_lim, force_common=True, nmax_frac=config.get("nmat_nmax_frac"), verbose=self.verbose, dtype=dtype)
+		V = find_modes_jon(ft, mode_bins, eig_lim=self.eig_lim, single_lim=self.single_lim, force_common=True, nmax_frac=config.get("nmat_nmax_frac"), verbose=self.verbose, dtype=dtype, deproj_mode=self.mode_deproj)
 		nmode= V.shape[1]
 		if V.size == 0: raise errors.ModelError("Could not find any noise modes")
 		# Cut bins that extend beyond our max frequency
@@ -421,7 +429,7 @@ class NmatDetvecs(Nmat):
 		# Construct a fully initialized noise matrix
 		nmat = NmatDetvecs(bin_edges=self.bin_edges, eig_lim=self.eig_lim, single_lim=self.single_lim,
 				window=self.window, nwin=nwin, downweight=self.downweight, verbose=self.verbose,
-				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill)
+				bins=bins, iD=iD, V=V, Kh=Kh, iE=iE, ivar=ivar, dev=self.dev, spike_scale=self.spike_scale, gapfill=self.gapfill, mode_deproj=self.mode_deproj)
 		return nmat
 	def apply(self, gtod, inplace=True):
 		self.check_ready()
@@ -1472,6 +1480,14 @@ def project_out_from_matrix(A, V):
 	# q = a-VV'a, Q = <qq'> = A + VV'AV'V - AVV' - VV'A
 	return A + V.dot(V.T.dot(AV)).dot(V.T) - AV.dot(V.T) - V.dot(AV.T)
 
+def project_out_from_matrix_enki(A, V):
+	"""yilung-deproj: enki's form, A - AV(V'AV)"V'A: the covariance of what is left of each
+	detector after regressing it on the modes V (not orthogonal to V unless V is an eigenspace of A)"""
+	if V.size == 0: return A
+	ap = device.anypy(A)
+	Q  = A.dot(V)
+	return A - Q.dot(ap.linalg.solve(V.T.dot(Q), Q.T))
+
 def freq2ind(freqs, srate, nfreq, rfun=None):
 	"""Returns the index of the first fourier mode with greater than freq
 	frequency, for each freq in freqs."""
@@ -1591,7 +1607,7 @@ def makebins(edge_freqs, srate, nfreq, nmin=0, rfun=None):
 # with two big bins. But with the adaptive noise model it's a big problem.
 # I need to fgure out a better way to do this for that model.
 
-def find_modes_jon(ft, bins, eig_lim=None, single_lim=0, force_common=False, nmax_frac=0.1, verbose=False, dtype=np.float32, return_eigs=False):
+def find_modes_jon(ft, bins, eig_lim=None, single_lim=0, force_common=False, nmax_frac=0.1, verbose=False, dtype=np.float32, return_eigs=False, deproj_mode="ortho"):
 	ap   = device.anypy(ft)
 	ndet, nfreq = ft.shape
 	nmax = int(ndet*nmax_frac)+1
@@ -1614,7 +1630,7 @@ def find_modes_jon(ft, bins, eig_lim=None, single_lim=0, force_common=False, nma
 	for bi, b in enumerate(bins):
 		cov  = measure_cov(ft[:,b[0]:b[1]], wdtype=wdtype)
 		ndof = 2*(b[1]-b[0])
-		v, e = find_modes_single(cov, ndof, deproj=vecs, eig_lim=eig_lim, single_lim=single_lim, nmax_frac=nmax_frac, verbose=verbose, verb_prefix="bin %d %5d %5d " % (bi, b[0], b[1]), dtype=dtype, return_eigs=True)
+		v, e = find_modes_single(cov, ndof, deproj=vecs, eig_lim=eig_lim, single_lim=single_lim, nmax_frac=nmax_frac, verbose=verbose, verb_prefix="bin %d %5d %5d " % (bi, b[0], b[1]), dtype=dtype, return_eigs=True, deproj_mode=deproj_mode)
 		# How many do modes can we afford?
 		nleft = nmax - vecs.shape[1]
 		e, v = e[-nleft:], v[:,-nleft:]
@@ -1646,7 +1662,7 @@ def find_modes_merged(ft, bins, eig_lim=None, single_lim=0, nmax_frac=0.1, cov_b
 		ndof += 2*(b[1]-b[0])
 	return find_modes_single(cov, ndof, eig_lim=eig_lim, single_lim=single_lim, nmax_frac=nmax_frac, verbose=verbose, dtype=dtype, return_eigs=return_eigs)
 
-def find_modes_single(cov, ndof, eig_lim=None, single_lim=0, nmax_frac=0.1, deproj=None, verbose=False, verb_prefix="", dtype=np.float32, return_eigs=False):
+def find_modes_single(cov, ndof, eig_lim=None, single_lim=0, nmax_frac=0.1, deproj=None, verbose=False, verb_prefix="", dtype=np.float32, return_eigs=False, deproj_mode="ortho"):
 	"""Find strong eigenmodes given a covmat measured from data with ndof samples per detector.
 	For complex data, ndof would be twice that."""
 	ap   = device.anypy(cov)
@@ -1654,7 +1670,7 @@ def find_modes_single(cov, ndof, eig_lim=None, single_lim=0, nmax_frac=0.1, depr
 	nmax = int(ndet*nmax_frac)+1
 	ndof = min(ndof, ndet)
 	if deproj is not None:
-		cov   = project_out_from_matrix(cov, deproj)
+		cov   = project_out_from_matrix_enki(cov, deproj) if deproj_mode == "enki" else project_out_from_matrix(cov, deproj)
 		ndof -= deproj.shape[1]
 	if ndof <= 0:
 		e = ap.zeros(0, dtype)
