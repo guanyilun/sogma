@@ -283,7 +283,7 @@ class NmatWhite(Nmat):
 		return NmatWhite(ivar=ivar, bsize=self.bsize, nwin=self.nwin, dev=self.dev)
 	def apply(self, gtod, inplace=True, nwin=None):
 		self.check_ready()
-		if not inplace: gtod.copy()
+		if not inplace: gtod = gtod.copy()
 		if nwin is None: nwin = self.nwin
 		gutils.apply_window(gtod, nwin)
 		gtod *= self.ivar[:,None]
@@ -471,7 +471,7 @@ class NmatDetvecs(Nmat):
 		return gtod
 	def white(self, gtod, inplace=True, nwin=None):
 		self.check_ready()
-		if not inplace: gtod.copy()
+		if not inplace: gtod = gtod.copy()
 		if nwin is None: nwin = self.nwin
 		gutils.apply_window(gtod, nwin)
 		gtod *= self.ivar[:,None]
@@ -625,7 +625,7 @@ class NmatDetvecsScaled(Nmat):
 		return gtod
 	def white(self, gtod, inplace=True, nwin=None):
 		self.check_ready()
-		if not inplace: gtod.copy()
+		if not inplace: gtod = gtod.copy()
 		if nwin is None: nwin = self.nwin
 		gutils.apply_window(gtod, nwin)
 		gtod *= self.ivar[:,None]
@@ -710,7 +710,7 @@ class NmatPairRot(Nmat):
 	#	return tod
 	def white(self, tod, inplace=True, nwin=None):
 		self.check_ready()
-		if not inplace: tod.copy()
+		if not inplace: tod = tod.copy()
 		if nwin is None: nwin = self.nmat.nwin
 		gutils.apply_window(tod, nwin)
 		tod *= self.ivar[:,None]
@@ -999,7 +999,7 @@ class NmatAdaptive(Nmat):
 		return tod
 	def white(self, gtod, inplace=True, nwin=None):
 		self.check_ready()
-		if not inplace: gtod.copy()
+		if not inplace: gtod = gtod.copy()
 		if nwin is None: nwin = self.nwin
 		gutils.apply_window(gtod, nwin)
 		gtod *= self.ivar[:,None]
